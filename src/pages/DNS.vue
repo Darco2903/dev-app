@@ -1,39 +1,31 @@
 <script setup lang="ts">
-import { computed, onBeforeMount, ref, watch } from "vue";
+import { computed, onBeforeMount, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { wait } from "@darco2903/web-common";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { useMainStore } from "@store/main";
 import { useConfigStore } from "@store/config";
+import { useNotifyStore } from "@store/ui";
 import { settings } from "@mod/settings";
-import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import * as cloudflare from "@mod/tauri/cloudflare";
-import * as dns from "@mod/tauri/dns";
-import type { Browser } from "@/types/bindings/Browser";
-import type { BrowserName } from "@/types/browsers";
-import { BROWSERS } from "@mod/consts";
+import { listBrowsers, openInBrowser } from "@mod/tauri/browser";
+import type { BrowserInfo } from "@/types/bindings/BrowserInfo";
+import type { BrowserKind } from "@/types/bindings/BrowserKind";
 
 import Copy1 from "@icons/copy-1.svg";
 
 const { t } = useI18n();
 const mainStore = useMainStore();
 const configStore = useConfigStore();
+const notifyStore = useNotifyStore();
 
 const refreshBusy = ref<boolean>(false);
 const inPrivate = ref<boolean>(true);
-const browser = ref<BrowserName>("Edge");
+const browsers = ref<BrowserInfo[]>([]);
+const browser = ref<BrowserKind | null>(null);
 
-const selectedBrowser = computed<Browser>(() => {
-    switch (browser.value) {
-        case "Edge":
-            return { Edge: inPrivate.value };
-        case "Opera":
-            return { Opera: inPrivate.value };
-    }
-});
-
-const emit = defineEmits<{
-    ready: [];
-}>();
+const privateAvailable = computed<boolean>(
+    () => browsers.value.find((b) => b.kind === browser.value)?.supports_private ?? true,
+);
 
 async function refreshRecordList(): Promise<void> {
     refreshBusy.value = true;
@@ -50,26 +42,44 @@ async function saveInPrivate(): Promise<void> {
 }
 
 async function saveBrowser(): Promise<void> {
-    await settings.set("preferredBrowser", browser.value);
+    if (browser.value) {
+        await settings.set("preferredBrowser", browser.value);
+    }
 }
 
-function onDnsNameClick(name: string): void {
-    const url = `https://${name}`;
-    dns.openUrlInBrowser(selectedBrowser.value, url);
+async function onDnsNameClick(name: string): Promise<void> {
+    if (!browser.value) return;
+    try {
+        await openInBrowser(browser.value, inPrivate.value && privateAvailable.value, name);
+    } catch (err) {
+        notifyStore.notify({ type: "error", message: t("dns.openError", { name, error: String(err) }) });
+    }
+}
+
+async function onCopy(name: string): Promise<void> {
+    try {
+        await writeText(name);
+        notifyStore.notify({ type: "success", message: t("dns.copied", { name }), duration: 2000 });
+    } catch (err) {
+        console.error("Failed to copy:", err);
+    }
 }
 
 onBeforeMount(async () => {
-    settings.get<boolean>("inPrivateMode").then((res) => {
-        if (res !== undefined) inPrivate.value = res;
-    });
-    settings.get<BrowserName>("preferredBrowser").then((res) => {
-        if (res !== undefined) browser.value = res;
-    });
+    const [list, savedPrivate, savedBrowser] = await Promise.all([
+        listBrowsers().catch(() => [] as BrowserInfo[]),
+        settings.get<boolean>("inPrivateMode"),
+        settings.get<string>("preferredBrowser"),
+    ]);
+    browsers.value = list;
+    if (savedPrivate !== undefined) inPrivate.value = savedPrivate;
+    // The saved browser may not be installed here (e.g. settings from another machine).
+    browser.value = list.find((b) => b.kind === savedBrowser)?.kind ?? list[0]?.kind ?? null;
 });
 </script>
 
 <template>
-    <div class="dns-container" :disabled="!configStore.isOk">
+    <div class="dns-container" :disabled="!configStore.isDnsOk">
         <h2 class="dns-title text" style="font-weight: 800">{{ t("dns.title") }}</h2>
 
         <div class="content">
@@ -79,23 +89,25 @@ onBeforeMount(async () => {
                 </button>
 
                 <select class="settings-select usr-select" v-model="browser" @change="saveBrowser">
-                    <option v-for="brw in BROWSERS" :key="brw" :value="brw">
-                        {{ brw }}
+                    <option v-for="brw in browsers" :key="brw.kind" :value="brw.kind">
+                        {{ brw.kind }}
                     </option>
                 </select>
 
-                <div class="flex row" style="gap: 8px">
+                <label class="flex row" style="gap: 8px" :class="{ unavailable: !privateAvailable }">
                     <input
                         type="checkbox"
                         class="usr-radio"
-                        name="theme"
                         v-model="inPrivate"
+                        :disabled="!privateAvailable"
                         @change="saveInPrivate"
                         style="appearance: none"
                     />
                     <div class="text">{{ t("dns.inPrivate") }}</div>
-                </div>
+                </label>
             </div>
+
+            <p v-if="!privateAvailable" class="note">{{ t("dns.privateUnavailable") }}</p>
 
             <div class="container">
                 <table class="dns-table usr-table">
@@ -110,7 +122,7 @@ onBeforeMount(async () => {
                                 <div class="dns-record-name" @click="onDnsNameClick(record.name)">
                                     {{ record.name }}
                                 </div>
-                                <Copy1 class="copy-icon" @click="writeText(record.name)" />
+                                <Copy1 class="copy-icon" @click="onCopy(record.name)" />
                             </td>
                         </tr>
                     </tbody>
@@ -121,6 +133,16 @@ onBeforeMount(async () => {
 </template>
 
 <style scoped>
+.unavailable {
+    opacity: 0.5;
+}
+
+.note {
+    margin: 8px 0 0;
+    font-size: 0.85em;
+    color: var(--text-muted);
+}
+
 .dns-container {
     &[disabled="true"] {
         pointer-events: none;
