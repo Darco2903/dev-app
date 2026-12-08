@@ -1,6 +1,6 @@
 [package]
     name = "dev-app"
-    version = "0.7.1"
+    version = "0.8.0"
     description = "Dev App"
     authors = [
         "Darco2903"

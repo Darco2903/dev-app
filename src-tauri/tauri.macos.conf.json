@@ -2,7 +2,7 @@
     "app": {
         "windows": [
             {
-                "title": "Dev App - v7.1",
+                "title": "Dev App - v8.0",
                 "width": 700,
                 "height": 550,
                 "resizable": false,
@@ -16,18 +16,13 @@
                 "titleBarStyle": "Overlay",
                 "hiddenTitle": true,
                 "windowEffects": {
-                    "effects": [
-                        "underWindowBackground"
-                    ]
+                    "effects": ["underWindowBackground"]
                 }
             }
         ]
     },
     "bundle": {
-        "targets": [
-            "app",
-            "dmg"
-        ],
+        "targets": ["app", "dmg"],
         "macOS": {
             "signingIdentity": "-"
         }
