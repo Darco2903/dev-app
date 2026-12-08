@@ -42,6 +42,7 @@ impl TunnelRunner {
                 status: TunnelStatus {
                     process: ProcessState::Stopped,
                     tunnel: TunnelState::None,
+                    last_error: None,
                 },
                 generation: 0,
                 pid: None,
@@ -113,8 +114,14 @@ impl TunnelRunner {
 
         let last_error: LastError = Arc::default();
         let readers = [
-            child.stdout.take().map(|out| tokio::spawn(read_errors(out, last_error.clone()))),
-            child.stderr.take().map(|err| tokio::spawn(read_errors(err, last_error.clone()))),
+            child
+                .stdout
+                .take()
+                .map(|out| tokio::spawn(read_errors(out, last_error.clone(), self.clone(), generation))),
+            child
+                .stderr
+                .take()
+                .map(|err| tokio::spawn(read_errors(err, last_error.clone(), self.clone(), generation))),
         ];
 
         let runner = self.clone();
@@ -195,11 +202,33 @@ impl TunnelRunner {
     }
 
     fn set(&self, inner: &mut Inner, process: ProcessState, tunnel: TunnelState) {
-        let status = TunnelStatus { process, tunnel };
+        // The latest error only matters while cloudflared runs without a connected tunnel.
+        let keep_error = matches!(
+            process,
+            ProcessState::Starting | ProcessState::Running | ProcessState::Stopping
+        ) && !matches!(tunnel, TunnelState::Connected { .. });
+        let last_error = if keep_error { inner.status.last_error.clone() } else { None };
+        self.update(inner, TunnelStatus { process, tunnel, last_error });
+    }
+
+    fn update(&self, inner: &mut Inner, status: TunnelStatus) {
         if inner.status != status {
             inner.status = status.clone();
             (self.on_change)(status);
         }
+    }
+
+    /// Publishes an error cloudflared printed while it runs without a connected tunnel.
+    async fn report_error(&self, generation: u64, message: String) {
+        let mut inner = self.inner.lock().await;
+        if inner.generation != generation
+            || !matches!(inner.status.process, ProcessState::Starting | ProcessState::Running)
+            || matches!(inner.status.tunnel, TunnelState::Connected { .. })
+        {
+            return;
+        }
+        let status = TunnelStatus { last_error: Some(message), ..inner.status.clone() };
+        self.update(&mut inner, status);
     }
 
     async fn on_exit(
@@ -232,7 +261,8 @@ impl TunnelRunner {
     }
 
     async fn poll_ready(&self, generation: u64, port: u16) {
-        let Ok(client) = reqwest::Client::builder().timeout(POLL_TIMEOUT).build() else {
+        // Local endpoint: never go through a proxy set in the environment (HTTP_PROXY, ALL_PROXY).
+        let Ok(client) = reqwest::Client::builder().no_proxy().timeout(POLL_TIMEOUT).build() else {
             return;
         };
         let url = format!("http://127.0.0.1:{port}/ready");
@@ -272,11 +302,17 @@ fn free_port() -> std::io::Result<u16> {
     Ok(std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?.port())
 }
 
-async fn read_errors(stream: impl AsyncRead + Unpin, last_error: LastError) {
+async fn read_errors(
+    stream: impl AsyncRead + Unpin,
+    last_error: LastError,
+    runner: TunnelRunner,
+    generation: u64,
+) {
     let mut lines = BufReader::new(stream).lines();
     while let Ok(Some(line)) = lines.next_line().await {
         if let Some(message) = error_message(&line) {
-            *last_error.lock().unwrap() = Some(message);
+            *last_error.lock().unwrap() = Some(message.clone());
+            runner.report_error(generation, message).await;
         }
     }
 }
@@ -306,7 +342,7 @@ mod tests {
     }
 
     async fn wait_for(runner: &TunnelRunner, what: &str, pred: impl Fn(&TunnelStatus) -> bool) -> TunnelStatus {
-        for _ in 0..100 {
+        for _ in 0..200 {
             let status = runner.status().await;
             if pred(&status) {
                 return status;
@@ -314,6 +350,101 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         panic!("timed out waiting for {what}: {:?}", runner.status().await);
+    }
+
+    /// Reads the metrics port the runner gave the fake cloudflared (which writes "$*" to `args`).
+    async fn metrics_port(args: &Path) -> u16 {
+        for _ in 0..100 {
+            let content = fs::read_to_string(args).unwrap_or_default();
+            if let Some(port) = content.split_whitespace().find_map(|a| a.strip_prefix("127.0.0.1:")) {
+                return port.parse().unwrap();
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("fake cloudflared never wrote its arguments");
+    }
+
+    /// Answers every request on `port` the way cloudflared's `/ready` does with `connections`.
+    fn serve_ready(port: u16, connections: u32) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let _ = stream.read(&mut [0u8; 1024]);
+                let body = format!(r#"{{"status":200,"readyConnections":{connections}}}"#);
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+    }
+
+    /// Fake cloudflared that writes its arguments to `args`, prints `stderr`, then keeps running.
+    fn long_running_cloudflared(dir: &Path, args: &Path, stderr: &str) -> String {
+        fake_cloudflared(
+            dir,
+            &format!("echo \"$*\" > '{}'\necho '{stderr}' >&2\nexec sleep 30", args.display()),
+        )
+    }
+
+    #[tokio::test]
+    async fn error_while_connecting_is_reported() {
+        // A well-formed but wrong token: cloudflared retries forever instead of exiting.
+        let dir = tempfile::tempdir().unwrap();
+        let exe = long_running_cloudflared(
+            dir.path(),
+            &dir.path().join("args.txt"),
+            r#"{"level":"error","error":"Failed to get tunnel","message":"Register tunnel error from server side"}"#,
+        );
+        let runner = runner();
+        runner.start("tok".into(), Some(exe)).await.unwrap();
+        let status = wait_for(&runner, "last error", |s| s.last_error.is_some()).await;
+        assert_eq!(
+            status.last_error.as_deref(),
+            Some("Register tunnel error from server side: Failed to get tunnel")
+        );
+        assert!(matches!(status.process, ProcessState::Starting | ProcessState::Running), "{status:?}");
+        runner.stop().await.unwrap();
+        assert_eq!(runner.status().await.last_error, None);
+    }
+
+    #[tokio::test]
+    async fn connecting_error_clears_once_connected() {
+        let dir = tempfile::tempdir().unwrap();
+        let args = dir.path().join("args.txt");
+        let exe = long_running_cloudflared(
+            dir.path(),
+            &args,
+            r#"{"level":"error","message":"Connection terminated"}"#,
+        );
+        let runner = runner();
+        runner.start("tok".into(), Some(exe)).await.unwrap();
+        wait_for(&runner, "last error", |s| s.last_error.is_some()).await;
+        serve_ready(metrics_port(&args).await, 2);
+        let status = wait_for(&runner, "connected", |s| matches!(s.tunnel, TunnelState::Connected { .. })).await;
+        assert_eq!(status.process, ProcessState::Running);
+        assert_eq!(status.tunnel, TunnelState::Connected { connections: 2 });
+        assert_eq!(status.last_error, None);
+        runner.stop().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn ready_poll_ignores_proxy_env() {
+        // A proxy set for the user's other tools must not break the local status check.
+        std::env::set_var("HTTP_PROXY", "http://127.0.0.1:9");
+        std::env::set_var("ALL_PROXY", "http://127.0.0.1:9");
+        let dir = tempfile::tempdir().unwrap();
+        let args = dir.path().join("args.txt");
+        let exe = long_running_cloudflared(dir.path(), &args, "");
+        let runner = runner();
+        runner.start("tok".into(), Some(exe)).await.unwrap();
+        serve_ready(metrics_port(&args).await, 4);
+        let status = wait_for(&runner, "connected", |s| matches!(s.tunnel, TunnelState::Connected { .. })).await;
+        assert_eq!(status.tunnel, TunnelState::Connected { connections: 4 });
+        runner.stop().await.unwrap();
     }
 
     #[tokio::test]

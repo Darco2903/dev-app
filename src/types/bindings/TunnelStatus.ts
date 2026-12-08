@@ -2,4 +2,9 @@
 import type { ProcessState } from "./ProcessState";
 import type { TunnelState } from "./TunnelState";
 
-export type TunnelStatus = { process: ProcessState, tunnel: TunnelState, };
+export type TunnelStatus = { process: ProcessState, tunnel: TunnelState, 
+/**
+ * cloudflared's latest error while the tunnel isn't connected (e.g. a wrong token makes it
+ * retry forever instead of exiting). Cleared once connected or when the process ends.
+ */
+last_error: string | null, };

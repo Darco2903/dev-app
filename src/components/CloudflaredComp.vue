@@ -20,6 +20,9 @@ const canStop = computed<boolean>(
     () => !busy.value && ["starting", "running"].includes(process.value.state),
 );
 
+// e.g. a wrong token: cloudflared keeps retrying and only logs why.
+const tunnelError = computed<string | null>(() => mainStore.tunnel.last_error);
+
 const errorMessage = computed<string | null>(() =>
     process.value.state === "error" ? process.value.message : null,
 );
@@ -104,6 +107,8 @@ async function run(action: () => Promise<void>): Promise<void> {
                 <span class="dot" :class="tunnelDot"></span>
                 <span class="status-value text">{{ tunnelLabel }}</span>
             </div>
+
+            <p v-if="tunnel.state !== 'none' && tunnelError" class="error-message">{{ tunnelError }}</p>
         </div>
     </div>
 </template>

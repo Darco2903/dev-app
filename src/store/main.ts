@@ -13,7 +13,11 @@ export const useMainStore = defineStore("main", () => {
     const preloading = ref<boolean>(true);
     const theme = ref<Theme>(Theme.SYSTEM);
     const language = ref<Locale>(Locale.EN);
-    const tunnel = ref<TunnelStatus>({ process: { state: "stopped" }, tunnel: { state: "none" } });
+    const tunnel = ref<TunnelStatus>({
+        process: { state: "stopped" },
+        tunnel: { state: "none" },
+        last_error: null,
+    });
     const dnsRecords = ref<DnsRecordType[]>([]);
 
     const configStore = useConfigStore();

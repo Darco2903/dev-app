@@ -30,6 +30,9 @@ pub enum TunnelState {
 pub struct TunnelStatus {
     pub process: ProcessState,
     pub tunnel: TunnelState,
+    /// cloudflared's latest error while the tunnel isn't connected (e.g. a wrong token makes it
+    /// retry forever instead of exiting). Cleared once connected or when the process ends.
+    pub last_error: Option<String>,
 }
 
 /// Result of one call to cloudflared's `/ready` endpoint.
