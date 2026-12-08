@@ -4,12 +4,21 @@ export default {
     title: "Tunnel Cloudflared",
     startTunnel: "Démarrer",
     stopTunnel: "Arrêter",
-    tunnelStatus: {
-        starting: "Démarrage",
-        running: "Actif",
-        stopping: "Arrêt en cours",
+    process: "Processus",
+    tunnel: "Tunnel",
+    processState: {
         stopped: "Inactif",
-        initializing: "Initialisation",
-        configuration_required: "Configuration requise",
+        starting: "Démarrage…",
+        running: "Actif",
+        stopping: "Arrêt en cours…",
+        not_found: "cloudflared introuvable : installez-le ou indiquez son chemin dans Configuration",
+        error: "Erreur",
     },
+    tunnelState: {
+        none: "",
+        connecting: "Connexion…",
+        connected: "Connecté ({n})",
+        disconnected: "Déconnecté",
+    },
+    errorToast: "Erreur du tunnel : {message}",
 } satisfies Cloudflared;

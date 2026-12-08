@@ -1,65 +1,80 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { wait } from "@darco2903/web-common";
 import { useMainStore } from "@store/main";
-import * as cloudflared from "@mod/tauri/cloudflared";
-import type { States } from "@/types/serviceStates";
+import { useNotifyStore } from "@store/ui";
 
 const { t } = useI18n();
 const mainStore = useMainStore();
+const notifyStore = useNotifyStore();
 
 const busy = ref<boolean>(false);
-const refreshBusy = ref<boolean>(false);
 
-async function status(): Promise<void> {
-    refreshBusy.value = true;
-    await Promise.all([
-        //
-        mainStore.updateTunnelStatus(),
-        wait(1000),
-    ]);
-    refreshBusy.value = false;
-}
+const process = computed(() => mainStore.tunnel.process);
+const tunnel = computed(() => mainStore.tunnel.tunnel);
 
-async function toggleTunnel(enable: boolean): Promise<void> {
-    if (busy.value) {
-        console.warn("Toggle operation is already in progress.");
-        return;
+const canStart = computed<boolean>(
+    () => !busy.value && ["stopped", "error", "not_found"].includes(process.value.state),
+);
+const canStop = computed<boolean>(
+    () => !busy.value && ["starting", "running"].includes(process.value.state),
+);
+
+const errorMessage = computed<string | null>(() =>
+    process.value.state === "error" ? process.value.message : null,
+);
+
+const processLabel = computed<string>(() => t(`cloudflared.processState.${process.value.state}`));
+const tunnelLabel = computed<string>(() =>
+    tunnel.value.state === "connected"
+        ? t("cloudflared.tunnelState.connected", { n: tunnel.value.connections })
+        : t(`cloudflared.tunnelState.${tunnel.value.state}`),
+);
+
+type Dot = "ok" | "pending" | "bad" | "off";
+const processDot = computed<Dot>(() => {
+    switch (process.value.state) {
+        case "running":
+            return "ok";
+        case "starting":
+        case "stopping":
+            return "pending";
+        case "error":
+        case "not_found":
+            return "bad";
+        default:
+            return "off";
     }
+});
+const tunnelDot = computed<Dot>(() => {
+    switch (tunnel.value.state) {
+        case "connected":
+            return "ok";
+        case "connecting":
+            return "pending";
+        case "disconnected":
+            return "bad";
+        default:
+            return "off";
+    }
+});
 
+watch(errorMessage, (message) => {
+    if (message) {
+        notifyStore.notify({ type: "error", message: t("cloudflared.errorToast", { message }) });
+    }
+});
+
+async function run(action: () => Promise<void>): Promise<void> {
     busy.value = true;
-    await cloudflared
-        .toggle(enable)
-        .then(async () => {
-            let attempts = 0;
-            let status;
-            const maxAttempts = 5; // Limit to avoid infinite loop
-            const expectedStatus: States = enable ? "RUNNING" : "STOPPED";
-
-            mainStore.tunnelStatus = enable ? "starting" : "stopping";
-
-            do {
-                await wait(500);
-                // await this.status();
-
-                status = await cloudflared.status();
-            } while (status !== expectedStatus && attempts++ < maxAttempts);
-
-            mainStore.tunnelStatus = cloudflared.stateToStatus(status);
-
-            if (status !== expectedStatus) {
-                console.warn(
-                    `Tunnel did not reach expected status: ${expectedStatus} after ${attempts} attempts. Current status: ${status}`,
-                );
-            } else {
-                console.log(`Tunnel successfully reached expected status: ${expectedStatus}`);
-            }
-        })
-        .catch((err) => {
-            console.error("Error toggling tunnel:", err);
-        });
-    busy.value = false;
+    try {
+        await action();
+    } catch (err) {
+        console.error("Tunnel action failed:", err);
+        notifyStore.notify({ type: "error", message: t("cloudflared.errorToast", { message: String(err) }) });
+    } finally {
+        busy.value = false;
+    }
 }
 </script>
 
@@ -68,48 +83,90 @@ async function toggleTunnel(enable: boolean): Promise<void> {
         <h2 class="text">{{ t("cloudflared.title") }}</h2>
 
         <div class="content">
-            <div class="container">
-                <button class="usr-btn" @click="status" :disabled="busy || refreshBusy">
-                    {{ t("common.refresh.refresh") }}
-                </button>
-                <p class="text" style="font-weight: 500">
-                    {{ t(`cloudflared.tunnelStatus.${mainStore.tunnelStatus}`) }}
-                </p>
+            <div class="status-row">
+                <span class="status-label text">{{ t("cloudflared.process") }}</span>
+                <span class="dot" :class="processDot"></span>
+                <span class="status-value text">{{ processLabel }}</span>
+                <div class="buttons">
+                    <button class="usr-btn" :disabled="!canStop" @click="run(mainStore.stopTunnel)">
+                        {{ t("cloudflared.stopTunnel") }}
+                    </button>
+                    <button class="usr-btn" :disabled="!canStart" @click="run(mainStore.startTunnel)">
+                        {{ t("cloudflared.startTunnel") }}
+                    </button>
+                </div>
             </div>
 
-            <div class="container">
-                <button
-                    class="usr-btn"
-                    @click="toggleTunnel(false)"
-                    :disabled="busy || mainStore.tunnelStatus == 'stopped'"
-                >
-                    {{ t("cloudflared.stopTunnel") }}
-                </button>
-                <button
-                    class="usr-btn"
-                    @click="toggleTunnel(true)"
-                    :disabled="busy || mainStore.tunnelStatus == 'running'"
-                >
-                    {{ t("cloudflared.startTunnel") }}
-                </button>
+            <p v-if="errorMessage" class="error-message">{{ errorMessage }}</p>
+
+            <div v-if="tunnel.state !== 'none'" class="status-row">
+                <span class="status-label text">{{ t("cloudflared.tunnel") }}</span>
+                <span class="dot" :class="tunnelDot"></span>
+                <span class="status-value text">{{ tunnelLabel }}</span>
             </div>
         </div>
     </div>
 </template>
 
 <style scoped>
+.cloudflared-container {
+    width: 100%;
+}
+
 .content {
     display: flex;
     flex-direction: column;
+    gap: 12px;
+}
+
+.status-row {
+    display: flex;
+    flex-direction: row;
     align-items: center;
+    gap: 10px;
+    min-height: 36px;
+}
+
+.status-label {
+    width: 80px;
+    font-weight: 600;
+}
+
+.status-value {
+    flex: 1;
+    font-weight: 500;
+}
+
+.buttons {
+    display: flex;
     gap: 10px;
 }
 
-.container {
-    display: flex;
-    flex-direction: row;
-    justify-content: center;
-    align-items: center;
-    gap: 10px;
+.dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+
+    &.ok {
+        background-color: var(--color-success);
+    }
+    &.pending {
+        background-color: var(--color-warning);
+    }
+    &.bad {
+        background-color: var(--color-error);
+    }
+    &.off {
+        background-color: var(--text-muted);
+    }
+}
+
+.error-message {
+    margin: 0 0 0 90px;
+    color: var(--color-error);
+    font-size: 0.9em;
+    user-select: text;
+    word-break: break-word;
 }
 </style>

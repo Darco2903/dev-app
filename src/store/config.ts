@@ -1,135 +1,181 @@
-import { computed, readonly, ref, watch } from "vue";
+import { computed, readonly, ref } from "vue";
 import { defineStore } from "pinia";
 import { settings } from "@mod/settings";
 import { init_cloudflare, unset_cloudflare } from "@mod/tauri/cloudflare";
 import { useMainStore } from "./main";
-import { CLOUDFLARE_API_TOKEN, CLOUDFLARE_ZONE_ID } from "@mod/consts";
+import {
+    CLOUDFLARE_API_TOKEN,
+    CLOUDFLARE_ZONE_ID,
+    TUNNEL_AUTO_START,
+    TUNNEL_CLOUDFLARED_PATH,
+    TUNNEL_TOKEN,
+} from "@mod/consts";
+
+type SavedConfig = {
+    cloudflareApiToken: string;
+    cloudflareZoneId: string;
+    tunnelToken: string;
+    cloudflaredPath: string;
+    tunnelAutoStart: boolean;
+};
+
+async function setOrDelete(key: string, value: string): Promise<void> {
+    if (value.length > 0) {
+        await settings.set(key, value);
+    } else {
+        await settings.delete(key);
+    }
+}
 
 export const useConfigStore = defineStore("config", () => {
     const configLoaded = ref<boolean>(false);
     const configError = ref<boolean>(false);
 
+    // Values being edited on the Config page.
     const cloudflareApiToken = ref<string>("");
     const cloudflareZoneId = ref<string>("");
+    const tunnelToken = ref<string>("");
+    const cloudflaredPath = ref<string>("");
+    const tunnelAutoStart = ref<boolean>(false);
 
-    const cloudflareApiTokenOld = ref<string>("");
-    const cloudflareZoneIdOld = ref<string>("");
+    // Values as last loaded or saved; the rest of the app uses these.
+    const saved = ref<SavedConfig>({
+        cloudflareApiToken: "",
+        cloudflareZoneId: "",
+        tunnelToken: "",
+        cloudflaredPath: "",
+        tunnelAutoStart: false,
+    });
 
     const mainStore = useMainStore();
 
-    const isDirty = computed<boolean>(() => {
-        return (
-            cloudflareApiToken.value !== cloudflareApiTokenOld.value ||
-            cloudflareZoneId.value !== cloudflareZoneIdOld.value
-        );
-    });
+    const tunnelFieldsDirty = computed<boolean>(
+        () =>
+            tunnelToken.value !== saved.value.tunnelToken ||
+            cloudflaredPath.value !== saved.value.cloudflaredPath,
+    );
 
-    const isConfigured = computed<boolean>(() => {
-        return cloudflareApiToken.value.length > 0 && cloudflareZoneId.value.length > 0;
-    });
+    const dnsFieldsDirty = computed<boolean>(
+        () =>
+            cloudflareApiToken.value !== saved.value.cloudflareApiToken ||
+            cloudflareZoneId.value !== saved.value.cloudflareZoneId,
+    );
 
-    const isOk = computed<boolean>(() => {
-        return configLoaded.value && !configError.value && isConfigured.value;
-    });
+    const isDirty = computed<boolean>(
+        () =>
+            tunnelFieldsDirty.value ||
+            dnsFieldsDirty.value ||
+            tunnelAutoStart.value !== saved.value.tunnelAutoStart,
+    );
 
+    const isTunnelConfigured = computed<boolean>(() => saved.value.tunnelToken.length > 0);
+
+    const isDnsConfigured = computed<boolean>(
+        () => saved.value.cloudflareApiToken.length > 0 && saved.value.cloudflareZoneId.length > 0,
+    );
+
+    const isDnsOk = computed<boolean>(
+        () => configLoaded.value && !configError.value && isDnsConfigured.value,
+    );
+
+    /** Applies the saved DNS settings to the Rust side. Throws if Cloudflare can't be set up. */
     async function loadConfig(): Promise<void> {
-        if (!isConfigured.value) {
-            throw new Error("Configuration is incomplete.");
+        configLoaded.value = false;
+        configError.value = false;
+
+        if (!isDnsConfigured.value) {
+            await unset_cloudflare();
+            return;
         }
 
-        console.log("Loading config...");
-        configLoaded.value = false;
-        configError.value = false;
-
-        await init_cloudflare(cloudflareApiToken.value, cloudflareZoneId.value);
+        try {
+            await init_cloudflare(saved.value.cloudflareApiToken, saved.value.cloudflareZoneId);
+        } catch (err) {
+            configError.value = true;
+            throw err;
+        }
 
         configLoaded.value = true;
-        console.log("Config loaded.");
-
-        await mainStore.preload2();
-        console.log("Preload complete.");
+        await mainStore.updateDnsRecords();
     }
 
-    async function unsetConfig(): Promise<void> {
-        console.log("Unsetting config...");
-        configLoaded.value = false;
-        configError.value = false;
-
-        await unset_cloudflare();
-        console.log("Config unset.");
+    function updateSaved() {
+        saved.value = {
+            cloudflareApiToken: cloudflareApiToken.value,
+            cloudflareZoneId: cloudflareZoneId.value,
+            tunnelToken: tunnelToken.value,
+            cloudflaredPath: cloudflaredPath.value,
+            tunnelAutoStart: tunnelAutoStart.value,
+        };
     }
 
-    function updateOlds() {
-        cloudflareApiTokenOld.value = cloudflareApiToken.value;
-        cloudflareZoneIdOld.value = cloudflareZoneId.value;
-    }
-
-    function resetToOlds() {
-        cloudflareApiToken.value = cloudflareApiTokenOld.value;
-        cloudflareZoneId.value = cloudflareZoneIdOld.value;
+    function resetToSaved() {
+        cloudflareApiToken.value = saved.value.cloudflareApiToken;
+        cloudflareZoneId.value = saved.value.cloudflareZoneId;
+        tunnelToken.value = saved.value.tunnelToken;
+        cloudflaredPath.value = saved.value.cloudflaredPath;
+        tunnelAutoStart.value = saved.value.tunnelAutoStart;
     }
 
     async function init() {
-        await Promise.all([
-            settings.get<string>(CLOUDFLARE_API_TOKEN).then((res) => {
-                if (res !== undefined) {
-                    cloudflareApiToken.value = res;
-                }
-            }),
-
-            settings.get<string>(CLOUDFLARE_ZONE_ID).then((res) => {
-                if (res !== undefined) {
-                    cloudflareZoneId.value = res;
-                }
-            }),
+        const [apiToken, zoneId, token, path, autoStart] = await Promise.all([
+            settings.get<string>(CLOUDFLARE_API_TOKEN),
+            settings.get<string>(CLOUDFLARE_ZONE_ID),
+            settings.get<string>(TUNNEL_TOKEN),
+            settings.get<string>(TUNNEL_CLOUDFLARED_PATH),
+            settings.get<boolean>(TUNNEL_AUTO_START),
         ]);
-
-        updateOlds();
+        cloudflareApiToken.value = apiToken ?? "";
+        cloudflareZoneId.value = zoneId ?? "";
+        tunnelToken.value = token ?? "";
+        cloudflaredPath.value = path ?? "";
+        tunnelAutoStart.value = autoStart ?? false;
+        updateSaved();
     }
 
+    /** Saves every field, then re-applies the DNS settings if they changed. Throws if applying fails. */
     async function saveConfig() {
-        const ps: Promise<void>[] = [];
+        cloudflareApiToken.value = cloudflareApiToken.value.trim();
+        cloudflareZoneId.value = cloudflareZoneId.value.trim();
+        tunnelToken.value = tunnelToken.value.trim();
+        cloudflaredPath.value = cloudflaredPath.value.trim();
 
-        if (cloudflareApiToken.value.length > 0) {
-            ps.push(settings.set(CLOUDFLARE_API_TOKEN, cloudflareApiToken.value));
-        } else {
-            ps.push(settings.delete(CLOUDFLARE_API_TOKEN).then(() => undefined));
-        }
-
-        if (cloudflareZoneId.value.length > 0) {
-            ps.push(settings.set(CLOUDFLARE_ZONE_ID, cloudflareZoneId.value));
-        } else {
-            ps.push(settings.delete(CLOUDFLARE_ZONE_ID).then(() => undefined));
-        }
-
-        await Promise.all(ps);
         await Promise.all([
-            settings.save(),
-            (isConfigured.value ? loadConfig() : unsetConfig()).catch((err) => {
-                console.error("Error applying configuration:", err);
-                configError.value = true;
-            }),
+            setOrDelete(CLOUDFLARE_API_TOKEN, cloudflareApiToken.value),
+            setOrDelete(CLOUDFLARE_ZONE_ID, cloudflareZoneId.value),
+            setOrDelete(TUNNEL_TOKEN, tunnelToken.value),
+            setOrDelete(TUNNEL_CLOUDFLARED_PATH, cloudflaredPath.value),
+            settings.set(TUNNEL_AUTO_START, tunnelAutoStart.value),
         ]);
+        await settings.save();
 
-        updateOlds();
+        const reapplyDns = dnsFieldsDirty.value || !isDnsOk.value;
+        updateSaved();
+        if (reapplyDns) {
+            await loadConfig();
+        }
     }
 
     return {
         // states
         cloudflareApiToken,
         cloudflareZoneId,
+        tunnelToken,
+        cloudflaredPath,
+        tunnelAutoStart,
+        saved: readonly(saved),
         isDirty: readonly(isDirty),
+        tunnelFieldsDirty: readonly(tunnelFieldsDirty),
         configLoaded: readonly(configLoaded),
-        configError,
-        isConfigured: readonly(isConfigured),
-        isOk: readonly(isOk),
+        configError: readonly(configError),
+        isTunnelConfigured: readonly(isTunnelConfigured),
+        isDnsConfigured: readonly(isDnsConfigured),
+        isDnsOk: readonly(isDnsOk),
 
         // actions
         init,
         loadConfig,
         saveConfig,
-        unsetConfig,
-        
-        resetToOlds,
+        resetToSaved,
     };
 });

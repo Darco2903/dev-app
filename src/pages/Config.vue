@@ -1,19 +1,38 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { wait } from "@darco2903/web-common";
 import { useConfigStore } from "@store/config";
+import { useMainStore } from "@store/main";
 import { useNotifyStore } from "@store/ui";
+import { detectPath } from "@mod/tauri/tunnel";
 
 const { t } = useI18n();
 const configStore = useConfigStore();
+const mainStore = useMainStore();
 const notifyStore = useNotifyStore();
 
 const saving = ref<boolean>(false);
+const detectedPath = ref<string | null>(null);
+
+const pathPlaceholder = computed<string>(() =>
+    detectedPath.value
+        ? t("config.pathAuto", { path: detectedPath.value })
+        : t("config.pathNotFound"),
+);
+
+const showRestartNote = computed<boolean>(
+    () =>
+        configStore.tunnelFieldsDirty &&
+        ["starting", "running"].includes(mainStore.tunnel.process.state),
+);
+
+onMounted(async () => {
+    detectedPath.value = await detectPath().catch(() => null);
+});
 
 async function onSave() {
     saving.value = true;
-    console.log("Saving config...");
     const p1 = configStore
         .saveConfig()
         .then(() => {
@@ -28,15 +47,10 @@ async function onSave() {
             notifyStore.notify({
                 type: "error",
                 message: t("config.saveError"),
-                duration: 2000,
+                duration: 4000,
             });
         });
-    await Promise.all([
-        //
-        p1,
-        wait(1500),
-    ]);
-    console.log("Config saved.");
+    await Promise.all([p1, wait(1500)]);
     saving.value = false;
 }
 </script>
@@ -48,9 +62,54 @@ async function onSave() {
         <div class="flex col" style="gap: 20px">
             <div class="settings-container">
                 <div class="settings-content flex column">
+                    <div class="settings-sub setting-tunnel flex col">
+                        <div class="settings-sub-title text" style="font-weight: 600">
+                            {{ t("config.tunnelSection") }}
+                        </div>
+
+                        <div class="settings-sub-content">
+                            <div class="flex col" style="gap: 10px">
+                                <div class="flex row align-center" style="gap: 8px">
+                                    <span class="input-span">{{ t("config.tunnelToken") }}</span>
+                                    <input
+                                        type="password"
+                                        class="usr-input"
+                                        v-model="configStore.tunnelToken"
+                                    />
+                                </div>
+
+                                <div class="flex row align-center" style="gap: 8px">
+                                    <span class="input-span">{{ t("config.cloudflaredPath") }}</span>
+                                    <input
+                                        type="text"
+                                        class="usr-input"
+                                        :placeholder="pathPlaceholder"
+                                        v-model="configStore.cloudflaredPath"
+                                    />
+                                </div>
+
+                                <label class="flex row align-center" style="gap: 8px">
+                                    <input
+                                        type="checkbox"
+                                        class="usr-radio"
+                                        style="appearance: none"
+                                        v-model="configStore.tunnelAutoStart"
+                                    />
+                                    <span class="text">{{ t("config.autoStart") }}</span>
+                                </label>
+
+                                <p v-if="showRestartNote" class="note">
+                                    {{ t("config.appliesOnRestart") }}
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="settings-content flex column">
                     <div class="settings-sub setting-cloudflare flex col">
                         <div class="settings-sub-title text" style="font-weight: 600">
-                            Cloudflare
+                            {{ t("config.apiSection") }}
                         </div>
 
                         <div class="settings-sub-content">
@@ -82,7 +141,7 @@ async function onSave() {
                 <button
                     class="usr-btn"
                     :disabled="saving || !configStore.isDirty"
-                    @click="configStore.resetToOlds"
+                    @click="configStore.resetToSaved"
                 >
                     {{ t("config.cancelButton") }}
                 </button>
@@ -107,6 +166,12 @@ async function onSave() {
 }
 
 .input-span {
-    width: 80px;
+    width: 110px;
+}
+
+.note {
+    margin: 0;
+    font-size: 0.85em;
+    color: var(--text-muted);
 }
 </style>

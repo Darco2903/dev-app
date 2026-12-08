@@ -1,8 +1,9 @@
-export const BROWSERS = ["Edge", "Opera"] as const;
-
 // store keys
 export const CLOUDFLARE_API_TOKEN = "cloudflare:api_token";
 export const CLOUDFLARE_ZONE_ID = "cloudflare:zone_id";
+export const TUNNEL_TOKEN = "tunnel:token";
+export const TUNNEL_CLOUDFLARED_PATH = "tunnel:cloudflared_path";
+export const TUNNEL_AUTO_START = "tunnel:auto_start";
 
 // ui
 export const NOTIFICATION_DEFAULT_TIME: number = 5000; // in ms

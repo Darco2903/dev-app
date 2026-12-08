@@ -1,64 +1,62 @@
 import { readonly, ref, watch } from "vue";
 import { defineStore } from "pinia";
+import type { UnlistenFn } from "@tauri-apps/api/event";
 import { getLocale, Locale } from "@loc";
 import type { DnsRecordType } from "@/types/bindings/DnsRecordType";
+import type { TunnelStatus } from "@/types/bindings/TunnelStatus";
 import { dns_list_dev } from "@mod/tauri/cloudflare";
-import { status as cloudflaredStatus, stateToStatus } from "@mod/tauri/cloudflared";
+import * as tunnelApi from "@mod/tauri/tunnel";
 import { getTheme, setTheme, Theme } from "@mod/themes";
 import { useConfigStore } from "./config";
-import type { CloudflaredStatus } from "@/types/cloudflaredStatus";
-import type { States } from "@/types/serviceStates";
 
 export const useMainStore = defineStore("main", () => {
     const preloading = ref<boolean>(true);
     const theme = ref<Theme>(Theme.SYSTEM);
     const language = ref<Locale>(Locale.EN);
-    const tunnelStatus = ref<CloudflaredStatus>("initializing");
+    const tunnel = ref<TunnelStatus>({ process: { state: "stopped" }, tunnel: { state: "none" } });
     const dnsRecords = ref<DnsRecordType[]>([]);
 
     const configStore = useConfigStore();
+    let unlistenTunnel: UnlistenFn | null = null;
 
-    setInterval(() => {
-        console.log("tunnelStatus:", tunnelStatus.value);
-    }, 500);
-
-    watch([() => configStore.isOk, () => preloading.value], ([isOk, preloadingValue]) => {
-        if (!isOk) {
-            tunnelStatus.value = "configuration_required";
-            dnsRecords.value = [];
-        }
-    });
+    watch(
+        () => configStore.isDnsOk,
+        (isDnsOk) => {
+            if (!isDnsOk) {
+                dnsRecords.value = [];
+            }
+        },
+    );
 
     async function preload() {
         language.value = getLocale();
-        const pTheme = getTheme().then((t) => {
-            setTheme(t);
-            theme.value = t;
-        });
-
-        await Promise.all([pTheme]);
+        const t = await getTheme();
+        setTheme(t);
+        theme.value = t;
         preloading.value = false;
     }
 
-    async function preload2() {
-        tunnelStatus.value = "initializing";
-
-        await Promise.all([
-            //
-            updateTunnelStatus(),
-            updateDnsRecords(),
-        ]);
+    /** Follows the tunnel status pushed by Rust. */
+    async function initTunnel() {
+        if (!unlistenTunnel) {
+            unlistenTunnel = await tunnelApi.onStatus((status) => {
+                tunnel.value = status;
+            });
+        }
+        tunnel.value = await tunnelApi.status();
     }
 
-    async function updateTunnelStatus() {
-        const status: States = await cloudflaredStatus().catch(() => "ERROR");
-        tunnelStatus.value = stateToStatus(status);
-        console.log("Updated Tunnel status:", tunnelStatus.value);
+    /** Starts cloudflared with the saved tunnel settings. */
+    async function startTunnel() {
+        await tunnelApi.start(configStore.saved.tunnelToken, configStore.saved.cloudflaredPath);
+    }
+
+    async function stopTunnel() {
+        await tunnelApi.stop();
     }
 
     async function updateDnsRecords() {
         dnsRecords.value = await dns_list_dev().catch(() => []);
-        console.log("Updated DNS Records:", dnsRecords.value);
     }
 
     return {
@@ -66,13 +64,14 @@ export const useMainStore = defineStore("main", () => {
         preloading: readonly(preloading),
         theme,
         language,
-        tunnelStatus,
+        tunnel: readonly(tunnel),
         dnsRecords: readonly(dnsRecords),
 
         // actions
         preload,
-        preload2,
-        updateTunnelStatus,
+        initTunnel,
+        startTunnel,
+        stopTunnel,
         updateDnsRecords,
     };
 });

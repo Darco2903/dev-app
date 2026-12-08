@@ -7,7 +7,7 @@ const configStore = useConfigStore();
 </script>
 
 <template>
-    <div class="components max flex column align-center" :disabled="!configStore.isOk">
+    <div class="components max flex column align-center" :disabled="!configStore.isTunnelConfigured">
         <CloudflaredComp ref="cloudflared" />
     </div>
 </template>

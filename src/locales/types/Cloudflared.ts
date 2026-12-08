@@ -2,12 +2,21 @@ export type Cloudflared = {
     title: string;
     startTunnel: string;
     stopTunnel: string;
-    tunnelStatus: {
+    process: string;
+    tunnel: string;
+    processState: {
+        stopped: string;
         starting: string;
         running: string;
         stopping: string;
-        stopped: string;
-        initializing: string;
-        configuration_required: string;
+        not_found: string;
+        error: string;
     };
+    tunnelState: {
+        none: string;
+        connecting: string;
+        connected: string;
+        disconnected: string;
+    };
+    errorToast: string;
 };
