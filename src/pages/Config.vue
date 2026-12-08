@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { open } from "@tauri-apps/plugin-dialog";
 import { wait } from "@darco2903/web-common";
 import { useConfigStore } from "@store/config";
 import { useNotifyStore } from "@store/ui";
@@ -40,16 +39,6 @@ async function onSave() {
     console.log("Config saved.");
     saving.value = false;
 }
-
-async function onBrowseUniPath() {
-    const file = await open({
-        multiple: false,
-        directory: true,
-    });
-
-    console.log("Selected Uni path:", file);
-    configStore.uniPath = file ?? "";
-}
 </script>
 
 <template>
@@ -82,42 +71,6 @@ async function onBrowseUniPath() {
                                         class="usr-input"
                                         v-model="configStore.cloudflareZoneId"
                                     />
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="settings-content flex column">
-                    <div class="settings-sub setting-uniserverz flex col">
-                        <div class="settings-sub-title text" style="font-weight: 600">
-                            Uniserverz
-                        </div>
-
-                        <div class="settings-sub-content">
-                            <div class="flex col" style="gap: 10px">
-                                <div class="flex row align-center" style="gap: 8px">
-                                    <span class="input-span">Name</span>
-                                    <input
-                                        type="text"
-                                        class="usr-input"
-                                        v-model="configStore.uniName"
-                                    />
-                                </div>
-
-                                <div class="flex row align-center" style="gap: 8px">
-                                    <span class="input-span">Path</span>
-                                    <input
-                                        type="text"
-                                        class="usr-input"
-                                        v-model="configStore.uniPath"
-                                    />
-                                    <button
-                                        class="usr-btn usr-btn-secondary"
-                                        @click="onBrowseUniPath"
-                                    >
-                                        Browse
-                                    </button>
                                 </div>
                             </div>
                         </div>

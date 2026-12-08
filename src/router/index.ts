@@ -2,7 +2,7 @@ import { createRouter, createWebHistory, type RouteRecordRaw } from "vue-router"
 
 import Config from "@pages/Config.vue";
 import Layout from "@pages/Layout.vue";
-import CloudflaredUniserverz from "@pages/CloudflaredUniserverz.vue";
+import Home from "@pages/Home.vue";
 import DNS from "@pages/DNS.vue";
 import Settings from "@pages/Settings.vue";
 
@@ -16,9 +16,9 @@ const routes: RouteRecordRaw[] = [
         children: [
             {
                 path: "",
-                component: CloudflaredUniserverz,
+                component: Home,
                 meta: {
-                    title: "Cloudflared + Uniserverz",
+                    title: "Home",
                 },
             },
             {

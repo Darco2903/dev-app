@@ -4,7 +4,6 @@ import { getLocale, Locale } from "@loc";
 import type { DnsRecordType } from "@/types/bindings/DnsRecordType";
 import { dns_list_dev } from "@mod/tauri/cloudflare";
 import { status as cloudflaredStatus, stateToStatus } from "@mod/tauri/cloudflared";
-import { info as UniInfo, type UniServerzInfo } from "@mod/tauri/uniserverz";
 import { getTheme, setTheme, Theme } from "@mod/themes";
 import { useConfigStore } from "./config";
 import type { CloudflaredStatus } from "@/types/cloudflaredStatus";
@@ -15,11 +14,6 @@ export const useMainStore = defineStore("main", () => {
     const theme = ref<Theme>(Theme.SYSTEM);
     const language = ref<Locale>(Locale.EN);
     const tunnelStatus = ref<CloudflaredStatus>("initializing");
-    const dbInfo = ref<UniServerzInfo>({
-        name: "",
-        apache: false,
-        mysql: false,
-    });
     const dnsRecords = ref<DnsRecordType[]>([]);
 
     const configStore = useConfigStore();
@@ -31,11 +25,6 @@ export const useMainStore = defineStore("main", () => {
     watch([() => configStore.isOk, () => preloading.value], ([isOk, preloadingValue]) => {
         if (!isOk) {
             tunnelStatus.value = "configuration_required";
-            dbInfo.value = {
-                name: "",
-                apache: false,
-                mysql: false,
-            };
             dnsRecords.value = [];
         }
     });
@@ -57,7 +46,6 @@ export const useMainStore = defineStore("main", () => {
         await Promise.all([
             //
             updateTunnelStatus(),
-            updateDbInfo(),
             updateDnsRecords(),
         ]);
     }
@@ -66,15 +54,6 @@ export const useMainStore = defineStore("main", () => {
         const status: States = await cloudflaredStatus().catch(() => "ERROR");
         tunnelStatus.value = stateToStatus(status);
         console.log("Updated Tunnel status:", tunnelStatus.value);
-    }
-
-    async function updateDbInfo() {
-        dbInfo.value = await UniInfo().catch(() => ({
-            name: "",
-            apache: false,
-            mysql: false,
-        }));
-        console.log("Updated UniServerZ Info:", dbInfo.value);
     }
 
     async function updateDnsRecords() {
@@ -88,14 +67,12 @@ export const useMainStore = defineStore("main", () => {
         theme,
         language,
         tunnelStatus,
-        dbInfo: readonly(dbInfo),
         dnsRecords: readonly(dnsRecords),
 
         // actions
         preload,
         preload2,
         updateTunnelStatus,
-        updateDbInfo,
         updateDnsRecords,
     };
 });

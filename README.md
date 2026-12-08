@@ -1,16 +1,15 @@
 # Dev App
 
-Dev App is a desktop application built with [**Tauri**](https://v2.tauri.app/) that allows managing development tools in a single place. It provides a simple interface to toggle [**Cloudflared Tunnel**](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) and [**Uniform Server**](https://www.uniformserver.com/).
+Dev App is a desktop application built with [**Tauri**](https://v2.tauri.app/) that allows managing development tools in a single place. It provides a simple interface to toggle [**Cloudflared Tunnel**](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) and find your dev websites.
 
-> **Note**: This application is designed specifically for Windows due to its integration with Uniform Server.
+> **Note**: This application currently runs on Windows only.
 
 # Features
 
 - Toggle Cloudflared Tunnel client
-- Toggle Uniserver Database (Apache & MySQL)
 - Fetch DNS to find dev websites origins, then copy them to the clipboard or open them in a browser (Edge or Opera, normal or private mode)
 - Settings page to change the application theme (Light or Dark) and language (English or French) on the fly
-- Config page to setup Cloudflare API token and Uniform Server paths
+- Config page to setup Cloudflare API token and zone ID
 
 # Requirements
 

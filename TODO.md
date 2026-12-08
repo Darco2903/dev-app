@@ -1,6 +1,3 @@
-- [x] prevent close when busy
-- [x] start/stop database only if apache and mysql are stopped/started
-- [x] invert start/stop database and cloudflared
 - [x] prevent context
 - [x] prevent F5 refresh
 - [x] copy dev links
@@ -12,5 +9,3 @@
 - [x] add notifications
 - [x] fix cloudflared status
 - [x] fix config page scroll
-- [ ] add open apache in browser
-- [ ] apache port in config (UniServerZ/home/us_config/us_user.ini)

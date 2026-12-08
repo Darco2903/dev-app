@@ -2,7 +2,6 @@ mod cloudflare;
 mod commands;
 mod dns;
 mod state;
-mod uniserverz;
 
 use state::AppState;
 use tauri::{
@@ -13,7 +12,6 @@ use tauri::{
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_window_state::Builder::new().build())
@@ -24,14 +22,8 @@ pub fn run() {
                 .expect("Failed to focus main window");
         }))
         .on_window_event(|window, event| {
-            // listen on minimize, maximize, and close events
+            // Windows reports a 0x0 size when the window is minimized: hide it to the tray
             match event {
-                WindowEvent::CloseRequested { .. } => {
-                    // Wait for lock to be released before closing
-                    let state = window.state::<AppState>();
-                    let _ = state.uni.blocking_lock();
-                }
-
                 WindowEvent::Resized(new_inner_size) => {
                     if new_inner_size.height == 0 && new_inner_size.width == 0 {
                         window.hide().expect("Failed to hide window");
@@ -57,12 +49,6 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::cloudflared::cloudflared_status,
             commands::cloudflared::cloudflared_toggle,
-            commands::uniserverz::init_uni,
-            commands::uniserverz::unset_uni,
-            commands::uniserverz::uniserverz_info,
-            commands::uniserverz::uniserverz_toggle_both,
-            commands::uniserverz::uniserverz_toggle_apache,
-            commands::uniserverz::uniserverz_toggle_mysql,
             commands::cloudflare::init_cloudflare,
             commands::cloudflare::unset_cloudflare,
             commands::cloudflare::cloudflare_dns_list_dev,

@@ -2,7 +2,6 @@
 import { useConfigStore } from "@store/config";
 
 import CloudflaredComp from "@comp/CloudflaredComp.vue";
-import UniserverzComp from "@comp/UniserverzComp.vue";
 
 const configStore = useConfigStore();
 </script>
@@ -10,7 +9,6 @@ const configStore = useConfigStore();
 <template>
     <div class="components max flex column align-center" :disabled="!configStore.isOk">
         <CloudflaredComp ref="cloudflared" />
-        <UniserverzComp ref="uniserverz" />
     </div>
 </template>
 
