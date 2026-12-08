@@ -21,4 +21,5 @@ export default {
         disconnected: "Déconnecté",
     },
     errorToast: "Erreur du tunnel : {message}",
+    setupHint: "Ajoutez le jeton du tunnel dans Configuration pour démarrer le tunnel",
 } satisfies Cloudflared;

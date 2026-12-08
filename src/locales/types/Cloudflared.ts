@@ -19,4 +19,5 @@ export type Cloudflared = {
         disconnected: string;
     };
     errorToast: string;
+    setupHint: string;
 };

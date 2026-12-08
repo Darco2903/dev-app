@@ -21,4 +21,5 @@ export default {
         disconnected: "Disconnected",
     },
     errorToast: "Tunnel error: {message}",
+    setupHint: "Add your tunnel token in Config to start the tunnel",
 } satisfies Cloudflared;

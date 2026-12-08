@@ -79,10 +79,14 @@ onBeforeMount(async () => {
 </script>
 
 <template>
-    <div class="dns-container" :disabled="!configStore.isDnsOk">
+    <div class="dns-container">
         <h2 class="dns-title text" style="font-weight: 800">{{ t("dns.title") }}</h2>
 
-        <div class="content">
+        <RouterLink v-if="!configStore.isDnsConfigured" to="/config" class="setup-hint">
+            {{ t("dns.setupHint") }}
+        </RouterLink>
+
+        <div class="content" :disabled="!configStore.isDnsOk">
             <div class="container flex row align-center" style="gap: 20px">
                 <button class="usr-btn" @click="refreshRecordList" :disabled="refreshBusy">
                     {{ t("common.refresh.refresh") }}
@@ -143,7 +147,7 @@ onBeforeMount(async () => {
     color: var(--text-muted);
 }
 
-.dns-container {
+.content {
     &[disabled="true"] {
         pointer-events: none;
         filter: opacity(0.6);
