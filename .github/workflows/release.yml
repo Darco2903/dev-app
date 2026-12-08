@@ -4,6 +4,7 @@ on:
     push:
         tags:
             - "v\\d+\\.\\d+\\.\\d+" # Trigger on version tags (x.y.z)
+    workflow_dispatch: # Manual run: builds every platform without publishing a release
 
 permissions:
     contents: write
@@ -13,10 +14,10 @@ env:
     TAG_VERSION: "${GITHUB_REF_NAME#v}"
     PNPM_VERSION: "10.30.3"
     NODE_VERSION: 24
-    BUNDLE_PATH: "src-tauri/target/release/bundle/nsis/dev-app_*_x64-setup.exe"
 
 jobs:
     check:
+        if: github.event_name == 'push'
         runs-on: ubuntu-latest
 
         steps:
@@ -38,9 +39,6 @@ jobs:
             - name: Echo version
               run: echo "Releasing version ${{ env.TAG_VERSION }}"
 
-            - name: Echo bundle path
-              run: echo "Bundle path ${{ env.BUNDLE_PATH }}"
-
             - name: Check version
               run: pnpm dlx tsx check-version.ts "${{ env.TAG_VERSION }}"
 
@@ -61,6 +59,8 @@ jobs:
 
     build:
         needs: check
+        # Also runs when `check` is skipped (manual runs)
+        if: ${{ !failure() && !cancelled() }}
         runs-on: ${{ matrix.platform }}
 
         permissions:
@@ -70,11 +70,18 @@ jobs:
             matrix:
                 include:
                     - platform: "windows-latest"
-                      args: ""
+                    - platform: "macos-latest" # Apple Silicon
+                    - platform: "ubuntu-22.04"
 
         steps:
             - name: Checkout code
               uses: actions/checkout@v5
+
+            - name: Install Linux dependencies
+              if: matrix.platform == 'ubuntu-22.04'
+              run: |
+                  sudo apt-get update
+                  sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 
             - name: Install pnpm
               uses: pnpm/action-setup@v4
@@ -95,33 +102,22 @@ jobs:
 
             - name: Install Rust stable
               uses: dtolnay/rust-toolchain@stable
-              with:
-                  # Those targets are only used on macos runners so it's in an `if` to slightly speed up windows and linux builds.
-                  targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
-            # - name: Install dependencies (ubuntu only)
-            #   if: matrix.platform == 'ubuntu-22.04' # This must match the platform value defined above.
-            #   run: |
-            #       sudo apt-get update
-            #       sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
-
+            # On a tag push: builds and publishes the release with every platform's bundles.
+            # On a manual run: tagName is empty, so it only builds.
             - name: Build and bundle
               uses: tauri-apps/tauri-action@v0
-            #   env:
-            #       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-            #   with:
-            #       tagName: app-v__VERSION__ # the action automatically replaces \_\_VERSION\_\_ with the app version.
-            #       releaseName: "App v__VERSION__"
-            #       releaseBody: "See the assets to download this version and install."
-            #       releaseDraft: true
-            #       prerelease: false
-            #       args: ${{ matrix.args }}
-
-            - name: Create GitHub Release
-              if: "!contains(steps.version.outputs.version, '-')"
-              uses: softprops/action-gh-release@v2
-              with:
-                  files: "${{ env.BUNDLE_PATH }}"
-                  generate_release_notes: true
               env:
                   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+              with:
+                  tagName: ${{ github.event_name == 'push' && github.ref_name || '' }}
+                  releaseName: ${{ github.event_name == 'push' && github.ref_name || '' }}
+                  releaseDraft: false
+                  prerelease: false
+
+            - name: Upload bundles (manual runs)
+              if: github.event_name == 'workflow_dispatch'
+              uses: actions/upload-artifact@v4
+              with:
+                  name: bundles-${{ matrix.platform }}
+                  path: src-tauri/target/release/bundle/

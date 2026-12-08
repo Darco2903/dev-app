@@ -27,6 +27,13 @@ const cargoVersion = cargoVersionMatch ? cargoVersionMatch[1] : null;
 const tauriVersion = tauriConf.version;
 const tauriTitle = "0." + tauriConf.app.windows[0].title.match(/\d+\.\d+/); // Only two last parts of the version
 
+// Platform configs repeat the window entry (JSON merge replaces arrays), so their titles must match the base one.
+const platformConfPaths = ["src-tauri/tauri.macos.conf.json", "src-tauri/tauri.linux.conf.json"];
+const titleMismatches = platformConfPaths.filter((confPath) => {
+    const conf = JSON.parse(fs.readFileSync(confPath, "utf-8"));
+    return conf.app?.windows?.[0]?.title !== tauriConf.app.windows[0].title;
+});
+
 // console.log(`package.json version: ${packageVersion}`);
 // console.log(`Cargo.toml version: ${cargoVersion}`);
 // console.log(`tauri.conf.json version: ${tauriVersion}`);
@@ -36,7 +43,8 @@ if (
     versionToCheck !== packageVersion ||
     versionToCheck !== cargoVersion ||
     versionToCheck !== tauriVersion ||
-    versionToCheck !== tauriTitle
+    versionToCheck !== tauriTitle ||
+    titleMismatches.length > 0
 ) {
     console.error("Version mismatch detected:");
     if (packageVersion !== versionToCheck) {
@@ -61,6 +69,10 @@ if (
         console.error(
             `- tauri.conf.json title (${tauriTitle}) does not match input version (${versionToCheck})`,
         );
+    }
+
+    for (const confPath of titleMismatches) {
+        console.error(`- ${confPath} window title does not match tauri.conf.json`);
     }
 
     process.exit(1);
