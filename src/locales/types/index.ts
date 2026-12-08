@@ -11,6 +11,7 @@ export type LocalesSchema = {
         theme: Common.ThemeTL;
         refresh: Common.RefreshTL;
         confirm: Common.Confirm;
+        tray: Common.TrayTL;
     };
     navBar: NavBar;
     cloudflared: Cloudflared;

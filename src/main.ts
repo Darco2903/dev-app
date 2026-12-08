@@ -2,9 +2,13 @@ import { createApp } from "vue";
 import { createPinia } from "pinia";
 import { router } from "@router";
 import { i18n } from "@loc";
+import { detectPlatform } from "@mod/platform";
 
 import App from "./App.vue";
 import "@styles/style.css";
+
+// Lets CSS adapt to the OS (e.g. opaque background on Linux, where the window isn't transparent).
+document.documentElement.dataset.platform = detectPlatform();
 
 createApp(App)
     //

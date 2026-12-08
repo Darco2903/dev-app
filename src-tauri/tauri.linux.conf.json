@@ -1,0 +1,26 @@
+{
+    "mainBinaryName": "dev-app",
+    "app": {
+        "windows": [
+            {
+                "title": "Dev App - v7.1",
+                "width": 700,
+                "height": 550,
+                "resizable": false,
+                "maximizable": false,
+                "maximized": false,
+                "minimizable": true,
+                "fullscreen": false,
+                "visible": false,
+                "transparent": false,
+                "decorations": true
+            }
+        ]
+    },
+    "bundle": {
+        "targets": [
+            "deb",
+            "appimage"
+        ]
+    }
+}

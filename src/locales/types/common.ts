@@ -14,6 +14,11 @@ export type RefreshTL = {
     refresh: string;
 };
 
+export type TrayTL = {
+    show: string;
+    quit: string;
+};
+
 export type Confirm = {
     ok: string;
     cancel: string;

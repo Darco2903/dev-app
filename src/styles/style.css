@@ -35,6 +35,15 @@
     --box-shadow: rgba(0, 0, 0, 0.5);
 }
 
+/* Linux: the window isn't transparent, so the background must be opaque */
+[data-platform="linux"][data-theme="light"] {
+    --bg: #f9fafb;
+}
+
+[data-platform="linux"][data-theme="dark"] {
+    --bg: #0f1115;
+}
+
 body {
     margin: 0;
     user-select: none;

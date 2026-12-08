@@ -5,6 +5,8 @@
     "windows": ["main"],
     "permissions": [
         "core:default",
+        "core:window:allow-show",
+        "core:window:allow-start-dragging",
         "window-state:default",
         "store:default",
         "clipboard-manager:allow-write-text"

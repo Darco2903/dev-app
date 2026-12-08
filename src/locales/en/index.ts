@@ -13,6 +13,7 @@ export default {
         theme: Common.themeTL,
         refresh: Common.refreshTL,
         confirm: Common.confirm,
+        tray: Common.trayTL,
     },
     navBar: NavBar,
     cloudflared: Cloudflared,

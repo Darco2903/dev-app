@@ -1,4 +1,4 @@
-import type { Confirm, LocaleTL, ThemeTL } from "../types/common";
+import type { Confirm, LocaleTL, ThemeTL, TrayTL } from "../types/common";
 
 export const localeTL: LocaleTL = {
     system: "System",
@@ -19,4 +19,9 @@ export const refreshTL = {
 export const confirm: Confirm = {
     ok: "OK",
     cancel: "Cancel",
+};
+
+export const trayTL: TrayTL = {
+    show: "Show",
+    quit: "Quit",
 };
