@@ -8,11 +8,9 @@ on:
 
 permissions:
     contents: write
-    packages: write
 
 env:
     TAG_VERSION: "${GITHUB_REF_NAME#v}"
-    PNPM_VERSION: "10.30.3"
     NODE_VERSION: 24
 
 jobs:
@@ -24,17 +22,14 @@ jobs:
             - name: Checkout code
               uses: actions/checkout@v5
 
-            - name: Install pnpm
+            - name: Install pnpm # version from package.json "packageManager"
               uses: pnpm/action-setup@v4
-              with:
-                  version: "${{ env.PNPM_VERSION }}"
 
             - name: Use Node.js ${{ env.NODE_VERSION }}
               uses: actions/setup-node@v4
               with:
                   node-version: ${{ env.NODE_VERSION }}
                   cache: "pnpm"
-                  registry-url: https://npm.pkg.github.com
 
             - name: Echo version
               run: echo "Releasing version ${{ env.TAG_VERSION }}"
@@ -83,25 +78,28 @@ jobs:
                   sudo apt-get update
                   sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 
-            - name: Install pnpm
+            - name: Install pnpm # version from package.json "packageManager"
               uses: pnpm/action-setup@v4
-              with:
-                  version: "${{ env.PNPM_VERSION }}"
 
             - name: Use Node.js ${{ env.NODE_VERSION }}
               uses: actions/setup-node@v4
               with:
                   node-version: ${{ env.NODE_VERSION }}
                   cache: "pnpm"
-                  registry-url: https://npm.pkg.github.com
 
             - name: Install dependencies
               run: pnpm install --frozen-lockfile
-              env:
-                  NODE_AUTH_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
 
             - name: Install Rust stable
               uses: dtolnay/rust-toolchain@stable
+
+            # Caches ~/.cargo and src-tauri/target per OS. Tag builds can only reuse main's cache
+            # (GitHub scopes caches by branch), so they restore without saving.
+            - name: Cache Rust build
+              uses: Swatinem/rust-cache@v2
+              with:
+                  workspaces: "./src-tauri -> target"
+                  save-if: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
             # On a tag push: builds and publishes the release with every platform's bundles.
             # On a manual run: tagName is empty, so it only builds.
@@ -113,6 +111,7 @@ jobs:
                   tagName: ${{ github.event_name == 'push' && github.ref_name || '' }}
                   releaseName: ${{ github.event_name == 'push' && github.ref_name || '' }}
                   releaseDraft: false
+                  generateReleaseNotes: true
                   prerelease: false
 
             - name: Upload bundles (manual runs)
